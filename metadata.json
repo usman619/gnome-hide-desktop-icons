@@ -1,0 +1,9 @@
+{
+    "uuid": "hide-desktop@local",
+    "name": "Hide Desktop Icons",
+    "description": "Hide or show the files and folders on the desktop from the top bar.",
+    "shell-version": [
+        "45"
+    ],
+    "version": 2
+}

@@ -3,6 +3,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as ExtensionUtils from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -13,15 +14,47 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 const DING_UUID = 'ding@rastersoft.com';
 const DISABLED_KEY = 'disabled-extensions';
 
-// GNOME Shell saves this list, so the choice survives logout and reboot.
+const ExtensionState = ExtensionUtils.ExtensionState;
+
+function dingState() {
+    return Main.extensionManager.lookup(DING_UUID)?.state;
+}
+
+// DING counts as hidden if it is in the disabled list OR is not running.
+// Checking both keeps the switch honest if DING crashes or gets reloaded.
 function iconsAreHidden() {
-    return global.settings.get_strv(DISABLED_KEY).includes(DING_UUID);
+    if (global.settings.get_strv(DISABLED_KEY).includes(DING_UUID))
+        return true;
+    const state = dingState();
+    return state !== undefined && state !== ExtensionState.ENABLED &&
+        state !== ExtensionState.ENABLING;
+}
+
+function setDisabledList(hidden) {
+    const list = global.settings.get_strv(DISABLED_KEY).filter(u => u !== DING_UUID);
+    if (hidden)
+        list.push(DING_UUID);
+    global.settings.set_strv(DISABLED_KEY, list);
 }
 
 function setIconsHidden(hidden) {
+    if (!Main.extensionManager.lookup(DING_UUID))
+        return;
     if (hidden)
         Main.extensionManager.disableExtension(DING_UUID);
     else
+        Main.extensionManager.enableExtension(DING_UUID);
+}
+
+// The ExtensionManager calls can silently do nothing (for example when DING
+// is enabled by Ubuntu's session mode rather than the user's list). If the
+// state did not change, write the disabled list ourselves.
+function ensureIconsHidden(hidden) {
+    const running = dingState() === ExtensionState.ENABLED;
+    if (hidden === !running)
+        return;
+    setDisabledList(hidden);
+    if (!hidden)
         Main.extensionManager.enableExtension(DING_UUID);
 }
 
@@ -41,6 +74,8 @@ const Indicator = GObject.registerClass({
 
         global.settings.connectObject(
             `changed::${DISABLED_KEY}`, () => this._sync(), this);
+        Main.extensionManager.connectObject(
+            'extension-state-changed', () => this._sync(), this);
         this._sync();
     }
 
@@ -53,6 +88,7 @@ const Indicator = GObject.registerClass({
 
     destroy() {
         global.settings.disconnectObject(this);
+        Main.extensionManager.disconnectObject(this);
         super.destroy();
     }
 });
@@ -70,6 +106,10 @@ export default class HideDesktopExtension extends Extension {
         if (this._toggleId) {
             GLib.source_remove(this._toggleId);
             this._toggleId = 0;
+        }
+        if (this._verifyId) {
+            GLib.source_remove(this._verifyId);
+            this._verifyId = 0;
         }
         this._indicator.destroy();
         this._indicator = null;
@@ -95,6 +135,13 @@ export default class HideDesktopExtension extends Extension {
         this._toggleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._toggleId = 0;
             setIconsHidden(hidden);
+            // Verify shortly after; fall back to the disabled list if it didn't take.
+            this._verifyId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
+                this._verifyId = 0;
+                ensureIconsHidden(hidden);
+                this._indicator?._sync();
+                return GLib.SOURCE_REMOVE;
+            });
             return GLib.SOURCE_REMOVE;
         });
     }

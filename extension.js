@@ -97,7 +97,7 @@ export default class HideDesktopExtension extends Extension {
     enable() {
         this._toggleId = 0;
         this._indicator = new Indicator();
-        this._indicator.connect('hide-requested',
+        this._hideRequestedId = this._indicator.connect('hide-requested',
             (indicator, hidden) => this._queueToggle(hidden));
         Main.panel.addToStatusArea(this.uuid, this._indicator);
     }
@@ -111,6 +111,8 @@ export default class HideDesktopExtension extends Extension {
             GLib.source_remove(this._verifyId);
             this._verifyId = 0;
         }
+        this._indicator.disconnect(this._hideRequestedId);
+        this._hideRequestedId = 0;
         this._indicator.destroy();
         this._indicator = null;
 

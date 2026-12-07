@@ -10,8 +10,12 @@ From this folder:
 
 ```sh
 mkdir -p ~/.local/share/gnome-shell/extensions
-cp -r hide-desktop@local ~/.local/share/gnome-shell/extensions/
+ln -sfn "$PWD/hide-desktop@local" ~/.local/share/gnome-shell/extensions/hide-desktop@local
 ```
+
+The symlink means GNOME Shell always loads the code in this folder. (A copy
+goes stale: changes made here are not seen until you copy again.) After editing
+the code, restart GNOME Shell to load the new version.
 
 Restart GNOME Shell so it finds the extension. On X11, press `Alt`+`F2`, type
 `r` and press `Enter`. On Wayland, log out and back in. Then run:
